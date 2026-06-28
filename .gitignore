@@ -1,0 +1,7 @@
+**/__pycache__/*
+**/.DS_Store
+*.pyc
+*.pth
+*.pkl
+*.egg-info/
+**/build/*
