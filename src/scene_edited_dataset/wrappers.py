@@ -82,11 +82,13 @@ class LidarLidarCDWrapper(
         feat_choice="rgb",
         random_deletion=False,
         random_insertion=False,
+        cd_label_strategy="hard",
     ):
         self.scene = scene
         self.feat_choice = feat_choice
         self.random_deletion = random_deletion
         self.random_insertion = random_insertion
+        self.cd_label_strategy = cd_label_strategy
 
     def __len__(self):
         return len(self.scene)
@@ -118,9 +120,7 @@ class LidarLidarCDWrapper(
 
         # change label
         vox_unc_cd_1 = np.zeros(len(vox_unc_1))
-        vox_unc_cd_2 = np.zeros(len(vox_unc_2))
         vox_add_cd = np.ones(len(vox_add))
-        vox_del_cd = np.ones(len(vox_del))
 
         # apply random deletion & insertion
         augment = self.fetch_augment()
@@ -171,7 +171,20 @@ class LidarLidarCDWrapper(
             vox_unc_cd_1 = vox_unc_cd_1[~M]
 
             # make the corresponding labels to `add`
-            vox_unc_cd_2[M] = True
+            # vox_unc_cd_2[M] = True
+
+        if self.cd_label_strategy == "soft":
+            vox_2_cd = loss.soft_targets(
+                np.vstack([vox_unc_2, vox_del]),
+                np.vstack([rand_vox_del, vox_del]),
+            )
+        elif self.cd_label_strategy == "hard":
+            vox_2_cd = loss.hard_targets(
+                np.vstack([vox_unc_2, vox_del]),
+                np.vstack([rand_vox_del, vox_del]),
+            )
+        else:
+            raise NotImplementedError
 
         vox_1 = np.vstack([vox_unc_1, vox_add])  # unchanged + outdated(add)
         vox_2 = np.vstack([vox_unc_2, vox_del])  # unchanged + missing(deleted)
@@ -180,11 +193,13 @@ class LidarLidarCDWrapper(
 
         # 1d labels to one hot encoding
         vox_1_cd_labels = np.hstack([vox_unc_cd_1, vox_add_cd])
-        vox_2_cd_labels = np.hstack([vox_unc_cd_2, vox_del_cd])
         vox_1_cd_labels = vox_1_cd_labels.astype(np.int32)
-        vox_2_cd_labels = vox_2_cd_labels.astype(np.int32)
         vox_1_cd_labels = np.eye(2)[vox_1_cd_labels]
-        vox_2_cd_labels = np.eye(2)[vox_2_cd_labels]
+
+        vox_2_cd_labels = np.vstack([1 - vox_2_cd, vox_2_cd]).T
+        # vox_2_cd_labels = np.hstack([vox_unc_cd_2, vox_del_cd])
+        # vox_2_cd_labels = vox_2_cd_labels.astype(np.int32)
+        # vox_2_cd_labels = np.eye(2)[vox_2_cd_labels]
 
         R = {
             "idx": index,

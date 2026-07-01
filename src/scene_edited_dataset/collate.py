@@ -49,8 +49,11 @@ class MinkCollateFn:
         vox_2 = ME.utils.batched_coordinates(vox_2s)
         vox_feat_1 = np.vstack([b["vox_feat_1"] for b in batches])
         vox_feat_2 = np.vstack([b["vox_feat_2"] for b in batches])
-        vox_1_cd_gt = np.hstack([b["vox_1_cd_gt"] for b in batches])
-        vox_2_cd_gt = np.hstack([b["vox_2_cd_gt"] for b in batches])
+        vox_1_cd_gt = np.vstack([b["vox_1_cd_gt"] for b in batches])
+        vox_2_cd_gt = np.vstack([b["vox_2_cd_gt"] for b in batches])
+
+        assert len(vox_1) == len(vox_feat_1) == len(vox_1_cd_gt)
+        assert len(vox_2) == len(vox_feat_2) == len(vox_2_cd_gt)
 
         return {
             "indices": indices,
