@@ -7,6 +7,7 @@ import py_utils.utils_minkowski as utils_minkowski
 
 from . import augment
 from . import dataset
+from . import loss
 
 
 class RandInserAndDelMixin:
@@ -70,7 +71,10 @@ class RandInserAndDelMixin:
         return
 
 
-class LidarLidarCDWrapper(torch.utils.data.Dataset, RandInserAndDelMixin):
+class LidarLidarCDWrapper(
+    torch.utils.data.Dataset,
+    RandInserAndDelMixin,
+):
 
     def __init__(
         self,
@@ -159,25 +163,28 @@ class LidarLidarCDWrapper(torch.utils.data.Dataset, RandInserAndDelMixin):
 
         # apply random deletion onto both vox 1 and 2
         if len(rand_vox_del) > 0:
-            _, I = utils_minkowski.set_difference(
-                vox_unc_1,
-                rand_vox_del,
-                return_indices=True,
-            )
+            M = utils_minkowski.A_occupied_by_B(vox_unc_1, rand_vox_del)
+
             # remove voxels from the first voxel
-            vox_unc_1 = vox_unc_1[I]
-            vox_unc_feat_1 = vox_unc_feat_1[I]
-            vox_unc_cd_1 = vox_unc_cd_1[I]
+            vox_unc_1 = vox_unc_1[~M]
+            vox_unc_feat_1 = vox_unc_feat_1[~M]
+            vox_unc_cd_1 = vox_unc_cd_1[~M]
 
             # make the corresponding labels to `add`
-            vox_unc_cd_2[I] = True
+            vox_unc_cd_2[M] = True
 
         vox_1 = np.vstack([vox_unc_1, vox_add])  # unchanged + outdated(add)
         vox_2 = np.vstack([vox_unc_2, vox_del])  # unchanged + missing(deleted)
         vox_feat_1 = np.vstack([vox_unc_feat_1, vox_add_feat])
         vox_feat_2 = np.vstack([vox_unc_feat_2, vox_del_feat])
+
+        # 1d labels to one hot encoding
         vox_1_cd_labels = np.hstack([vox_unc_cd_1, vox_add_cd])
         vox_2_cd_labels = np.hstack([vox_unc_cd_2, vox_del_cd])
+        vox_1_cd_labels = vox_1_cd_labels.astype(np.int32)
+        vox_2_cd_labels = vox_2_cd_labels.astype(np.int32)
+        vox_1_cd_labels = np.eye(2)[vox_1_cd_labels]
+        vox_2_cd_labels = np.eye(2)[vox_2_cd_labels]
 
         R = {
             "idx": index,
@@ -191,22 +198,138 @@ class LidarLidarCDWrapper(torch.utils.data.Dataset, RandInserAndDelMixin):
         return R
 
 
-class LidarImageCDWrapper(torch.utils.data.Dataset, RandInserAndDelMixin):
+class LidarImageCDWrapper(
+    torch.utils.data.Dataset,
+    RandInserAndDelMixin,
+):
 
     def __init__(
         self,
-        scene,
-        rgb_map=False,
+        scene: dataset.SingleScene,
+        feat_choice="rgb",
         random_deletion=False,
         random_insertion=False,
+        cd_label_strategy="soft",
     ):
         self.scene = scene
-        self.rgb_map = rgb_map
+        self.feat_choice = feat_choice
         self.random_deletion = random_deletion
         self.random_insertion = random_insertion
+        self.cd_label_strategy = cd_label_strategy
 
     def __len__(self):
         return len(self.scene)
 
-    def __getitem__(self, index):
-        pass
+    def __getitem__(self, idx):
+
+        scene = self.scene
+        voxel_size = self.scene.voxel_size
+
+        # Lidar
+        vox_lid_unc = scene.get_unchanged_vox_nearest_center(idx)
+        vox_lid_add = scene.get_added_vox_nearest_center(idx)
+        vox_lid_del = scene.get_deleted_vox_nearest_center(idx)
+        vox_lid_unc = vox_lid_unc // voxel_size
+        vox_lid_add = vox_lid_add // voxel_size
+        vox_lid_del = vox_lid_del // voxel_size
+
+        # Image
+        vox_img, vox_img_feat = scene.get_VGGT_vox_rgb(idx)
+        vox_img = vox_img // voxel_size
+
+        # voxel feature
+        if self.feat_choice == "rgb":
+            vox_lid_unc_feat = scene.get_unchanged_vox_nearest_center_rgb(idx)
+            vox_lid_add_feat = scene.get_added_vox_nearest_center_rgb(idx)
+
+        elif self.feat_choice is None:
+            vox_lid_unc_feat = np.ones((len(vox_lid_unc), 1))
+            vox_lid_add_feat = np.ones((len(vox_lid_add), 1))
+
+            # override the default RGB feat
+            vox_img_feat = np.ones((len(vox_img), 1))
+
+        else:
+            raise ValueError
+
+        # change label
+        vox_lid_unc_cd = np.zeros(len(vox_lid_unc))
+        vox_lid_add_cd = np.ones(len(vox_lid_add))
+
+        # apply random deletion & insertion
+        augment = self.fetch_augment()
+        rand_vox_add = augment["add"]
+        rand_vox_del = augment["del"]
+
+        # limit whole scene random insertion into one field of view
+        if len(rand_vox_add) > 0:
+            M = utils_img.is_points_in_FOV(
+                rand_vox_add * voxel_size + voxel_size / 2,
+                scene.get_intrinsic(idx),
+                scene.get_extrinsic(idx),
+                *scene.get_figsize(idx),
+            )
+            rand_vox_add = rand_vox_add[M]
+
+        # exclude voxels which have been taken already
+        if len(rand_vox_add) > 0:
+            rand_vox_add = utils_minkowski.set_difference(
+                rand_vox_add,
+                np.vstack([vox_lid_unc, vox_lid_add]),
+            )
+
+        # update vox_lid_add by rand_vox_add
+        if (len(rand_vox_add) > 0) and (self.feat_choice == "rgb"):
+            rand_vox_add_feat = utils_img.retrieve_2D_info_from_3D_points(
+                rand_vox_add * voxel_size + voxel_size / 2,
+                scene.get_intrinsic(idx),
+                scene.get_extrinsic(idx),
+                scene.get_RGB_img(idx),
+            )
+            vox_lid_add = np.vstack([vox_lid_add, rand_vox_add])
+            vox_lid_add_feat = np.vstack([vox_lid_add_feat, rand_vox_add_feat])
+            vox_lid_add_cd = np.ones(len(vox_lid_add))
+
+        elif self.feat_choice is None:
+            vox_lid_add = np.vstack([vox_lid_add, rand_vox_add])
+            vox_lid_add_feat = np.ones((len(vox_lid_add), 1))
+            vox_lid_add_cd = np.ones(len(vox_lid_add))
+
+        # apply random deletion onto vox_lid_unc
+        if len(rand_vox_del) > 0:
+            M = utils_minkowski.A_occupied_by_B(vox_lid_unc, rand_vox_del)
+
+            # remove voxels from the first voxel
+            vox_lid_unc = vox_lid_unc[~M]
+            vox_lid_unc_feat = vox_lid_unc_feat[~M]
+            vox_lid_unc_cd = vox_lid_unc_cd[~M]
+
+        # generate vox_img_cd labels by occupancy of vox_lid_unc & vox_lid_del
+        vox_lid_del = np.vstack([vox_lid_del, rand_vox_del])
+        if self.cd_label_strategy == "soft":
+            vox_img_cd = loss.soft_targets(vox_img, vox_lid_del)
+        elif self.cd_label_strategy == "hard":
+            vox_img_cd = loss.hard_targets(vox_img, vox_lid_del)
+        else:
+            raise NotImplementedError
+
+        vox_1 = np.vstack([vox_lid_unc, vox_lid_add])
+        vox_feat_1 = np.vstack([vox_lid_unc_feat, vox_lid_add_feat])
+        vox_1_cd_labels = np.hstack([vox_lid_unc_cd, vox_lid_add_cd])
+        vox_1_cd_labels = vox_1_cd_labels.astype(np.int32)
+        vox_1_cd_labels = np.eye(2)[vox_1_cd_labels]
+
+        vox_2 = vox_img
+        vox_feat_2 = vox_img_feat
+        vox_2_cd_labels = np.vstack([1 - vox_img_cd, vox_img_cd]).T
+
+        R = {
+            "idx": idx,
+            "vox_1": vox_1,
+            "vox_2": vox_2,
+            "vox_feat_1": vox_feat_1,
+            "vox_feat_2": vox_feat_2,
+            "vox_1_cd_gt": vox_1_cd_labels,
+            "vox_2_cd_gt": vox_2_cd_labels,
+        }
+        return R
