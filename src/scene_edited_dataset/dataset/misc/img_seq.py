@@ -163,7 +163,7 @@ def _hardcoded_camera_yolo26(scene_id):
 
 def _get_depth_from_DA3(scene_id):
 
-    from . import da3 as depth_any_v3
+    from . import depth_any_v3
 
     results = {}
 
@@ -180,7 +180,7 @@ def _get_depth_from_DA3(scene_id):
 
 def _get_sky_from_DA3(scene_id):
 
-    from . import da3 as depth_any_v3
+    from . import depth_any_v3
 
     results = {}
 

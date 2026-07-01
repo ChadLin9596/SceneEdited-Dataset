@@ -236,9 +236,12 @@ class VggtMixin:
 
         for j in self.idx_to_chunk_idxs[idx]:
 
+            # origin voxels = unchanged vox + deleted vox
+            # use origin voxels for calibration => calibration won't
+            # be changed whether outdated version is
             unchanged_vox = self.get_unchanged_vox_nearest_center(j)
-            added_vox = self.get_added_vox_nearest_center(j)
-            ref_xyz = [unchanged_vox, added_vox]
+            deleted_vox = self.get_deleted_vox_nearest_center(j)
+            ref_xyz = [unchanged_vox, deleted_vox]
             ref_xyz = np.concatenate(ref_xyz, axis=0)
 
             # project ref_xyz to that particular image &
@@ -259,8 +262,6 @@ class VggtMixin:
 
             M = ~np.any(np.isnan(raw_xyz_j), axis=-1)
             M = M & ~np.any(np.isnan(lid_xyz_j), axis=-1)
-            if self.use_CD_map:
-                M = M & ~self.get_change_map(j)
 
             all_raw_xyz.append(raw_xyz_j[M])
             all_lid_xyz.append(lid_xyz_j[M])
@@ -415,9 +416,12 @@ class MASt3RMixin:
 
         for j in self.idx_to_chunk_idxs[idx]:
 
+            # origin voxels = unchanged vox + deleted vox
+            # use origin voxels for calibration => calibration won't
+            # be changed whether outdated version is
             unchanged_vox = self.get_unchanged_vox_nearest_center(j)
-            added_vox = self.get_added_vox_nearest_center(j)
-            ref_xyz = [unchanged_vox, added_vox]
+            deleted_vox = self.get_deleted_vox_nearest_center(j)
+            ref_xyz = [unchanged_vox, deleted_vox]
             ref_xyz = np.concatenate(ref_xyz, axis=0)
 
             # project ref_xyz to that particular image &
@@ -438,8 +442,6 @@ class MASt3RMixin:
             )
             M = ~np.any(np.isnan(raw_xyz_j), axis=-1)
             M = M & ~np.any(np.isnan(lid_xyz_j), axis=-1)
-            if self.use_CD_map:
-                M = M & ~self.get_change_map(j)
 
             all_raw_xyz.append(raw_xyz_j[M])
             all_lid_xyz.append(lid_xyz_j[M])
@@ -574,9 +576,12 @@ class DUSt3RMixin:
 
         for j in self.idx_to_chunk_idxs[idx]:
 
+            # origin voxels = unchanged vox + deleted vox
+            # use origin voxels for calibration => calibration won't
+            # be changed whether outdated version is
             unchanged_vox = self.get_unchanged_vox_nearest_center(j)
-            added_vox = self.get_added_vox_nearest_center(j)
-            ref_xyz = [unchanged_vox, added_vox]
+            deleted_vox = self.get_deleted_vox_nearest_center(j)
+            ref_xyz = [unchanged_vox, deleted_vox]
             ref_xyz = np.concatenate(ref_xyz, axis=0)
 
             # project ref_xyz to that particular image &
@@ -597,8 +602,6 @@ class DUSt3RMixin:
             )
             M = ~np.any(np.isnan(raw_xyz_j), axis=-1)
             M = M & ~np.any(np.isnan(lid_xyz_j), axis=-1)
-            if self.use_CD_map:
-                M = M & ~self.get_change_map(j)
 
             all_raw_xyz.append(raw_xyz_j[M])
             all_lid_xyz.append(lid_xyz_j[M])
@@ -641,6 +644,14 @@ class DUSt3RMixin:
 
 
 class SceneMeta:
+
+    @property
+    def trajectory(self):
+
+        xyz = self.cameras.get_a_camera(0).xyz
+        d = xyz[1:] - xyz[:-1]
+        d = np.sqrt(np.sum(d**2, axis=1))
+        return np.sum(d)
 
     ###########
     # INDICES #

@@ -1,5 +1,5 @@
-import json
 import os
+import json
 import hashlib
 import pickle
 
@@ -7,11 +7,10 @@ import numpy as np
 import py_utils.utils_img
 import py_utils.utils_cache
 import py_utils.voxel_grid as voxel_grid
-import scene_point_etk.scene_db as scene_db
 
-from . import mixins
+from .misc import mixins
 from . import scene_edited
-from .img_seq import (
+from .misc.img_seq import (
     _prepare_chunk_indices,
     _hardcoded_camera_DA3,
     _hardcoded_camera_vggt,
@@ -31,7 +30,7 @@ _file = os.path.abspath(os.path.dirname(__file__))
 ROOT = None
 
 
-def _init_root(config_path=os.path.join(_file, "../../config.json")):
+def _init_root(config_path=os.path.join(_file, "../../../config.json")):
     global ROOT
     with open(config_path, "r") as f:
         config = json.load(f)
@@ -39,61 +38,6 @@ def _init_root(config_path=os.path.join(_file, "../../config.json")):
 
 
 _init_root()
-
-#######################
-# Scene Version Pairs #
-#######################
-
-
-def _list_pairs_from_file(file):
-
-    with open(file, "r") as f:
-        pairs = f.read().splitlines()
-        pairs = [i.split() for i in pairs]
-        pairs = [i if len(i) == 2 else (i[0], None) for i in pairs]
-    return pairs
-
-
-def list_train_pairs(file):
-
-    _pairs = _list_pairs_from_file(file)
-
-    pairs = []
-    for scene_id, version in _pairs:
-        if version is None:
-            pairs.append((scene_id, version))
-            continue
-
-        valid_vs = scene_db.list_versions_by_scene_id(scene_id)
-        if version not in valid_vs:
-            continue
-
-        pairs.append((scene_id, version))
-
-    return pairs
-
-
-def list_val_pairs(file):
-
-    _pairs = _list_pairs_from_file(file)
-
-    pairs = []
-    for scene_id, version in _pairs:
-        if version is None:
-            raise ValueError("Evaluation cannot accept None version pairs")
-
-        valid_vs = scene_db.list_versions_by_scene_id(scene_id)
-        if version not in valid_vs:
-            continue
-
-        pairs.append((scene_id, version))
-
-    return pairs
-
-
-##########################
-# Cached Dataset Loaders #
-##########################
 
 
 class SingleScene(
@@ -114,20 +58,17 @@ class SingleScene(
         min_dist=0.0,
         max_dist=50.0,
         # vision parameters
-        use_CD_map=False,
         conf_level=1.0,
         masked_out_car=True,
     ):
 
-        if cameras is None:
-            cameras = _hardcoded_camera_DA3(scene_id)
-
+        # initialize scene_edited.SingleScene
         super().__init__(scene_id, version, cameras)
+
         self.idx_to_chunk_idxs = self._prepare_chunk_info()
 
         self.min_dist = min_dist
         self.max_dist = max_dist
-        self.use_CD_map = use_CD_map
         self.conf_level = conf_level
         self.masked_out_car = masked_out_car
 
@@ -141,31 +82,28 @@ class SingleScene(
         cam_uid = [cam.unique_id for cam in cam_uid]
         cam_uid = ".".join(cam_uid)
 
-        # vision-param uid for caching (use_CD_map is only meaningful when version
-        # is not None, but we hash it unconditionally for simplicity)
+        # calibration
         vision_uid = {
-            "use_CD_map": use_CD_map,
-            "conf_level": conf_level,
             "min_dist": min_dist,
             "max_dist": max_dist,
+            "conf_level": conf_level,
             "masked_out_car": self.masked_out_car,
         }
         vision_uid = pickle.dumps(vision_uid)
         vision_uid = hashlib.sha256(vision_uid).hexdigest()[:8]
 
         # cached roots
+        # fmt: off
         join = os.path.join
-        scene_version = f"{scene_id}.NULL"
-        if version is not None:
-            scene_version = f"{scene_id}.{version}"
+        version = "NULL" if version is None else version
 
-        # cached roots
-        self._cached_root_img = join(ROOT, scene_id, cam_uid)
-        self._cached_root_edited = join(ROOT, scene_version, dis_uid)
-        self._cached_root_edited_rgb = join(self._cached_root_edited, cam_uid)
-
-        # vggt vox depends on version (CD map), camera config, and vggt params
-        self._cached_root_vision = join(self._cached_root_edited, vision_uid)
+        # root_img:    cache vggt's results and images
+        # root_edited: cache point clouds
+        # root_vision: cache calibrated vggt point cloud
+        self._cached_root_img    = join(ROOT, scene_id, cam_uid)
+        self._cached_root_edited = join(ROOT, f"{scene_id}.{version}", dis_uid)
+        self._cached_root_vision = join(ROOT, f"{scene_id}.NULL", vision_uid)
+        # fmt: on
 
     def _prepare_chunk_info(self):
         """
@@ -200,20 +138,103 @@ class SingleScene(
     ######################################
 
     @py_utils.utils_cache.cache_to_file(
+        lambda self: self._cached_root_edited,
+        lambda self: f"added_vox_center.npy",
+        serializer="numpy",
+    )
+    def added_vox_center(self):
+        # overrided added_vox_center property
+
+        vox_center = super().added_vox_center
+        if len(vox_center) == 0:
+            return vox_center
+
+        FOV_masks = np.zeros(len(vox_center), dtype=bool)
+        for idx in range(len(self)):
+            M = py_utils.utils_img.is_points_in_FOV(
+                vox_center,
+                self.get_intrinsic(idx),
+                self.get_extrinsic(idx),
+                *self.get_figsize(idx),
+                min_distance=self.min_dist,
+                max_distance=self.max_dist,
+                closest_only=False,
+            )
+            FOV_masks = FOV_masks | M
+
+        return vox_center[FOV_masks]
+
+    @py_utils.utils_cache.cache_to_file(
+        lambda self: self._cached_root_edited,
+        lambda self: f"deleted_vox_center.npy",
+        serializer="numpy",
+    )
+    def deleted_vox_center(self):
+        # overrided deleted_vox_center property
+
+        vox_center = super().deleted_vox_center
+        if len(vox_center) == 0:
+            return vox_center
+
+        FOV_masks = np.zeros(len(vox_center), dtype=bool)
+        for idx in range(len(self)):
+            M = py_utils.utils_img.is_points_in_FOV(
+                vox_center,
+                self.get_intrinsic(idx),
+                self.get_extrinsic(idx),
+                *self.get_figsize(idx),
+                min_distance=self.min_dist,
+                max_distance=self.max_dist,
+                closest_only=False,
+            )
+            FOV_masks = FOV_masks | M
+
+        return vox_center[FOV_masks]
+
+    @py_utils.utils_cache.cache_to_file(
+        lambda self: self._cached_root_edited,
+        lambda self: f"unchanged_vox_center.npy",
+        serializer="numpy",
+    )
+    def unchanged_vox_center(self):
+        # overrided unchanged_vox_center property
+
+        vox_center = super().unchanged_vox_center
+        if len(vox_center) == 0:
+            return vox_center
+
+        FOV_masks = np.zeros(len(vox_center), dtype=bool)
+        for idx in range(len(self)):
+            M = py_utils.utils_img.is_points_in_FOV(
+                vox_center,
+                self.get_intrinsic(idx),
+                self.get_extrinsic(idx),
+                *self.get_figsize(idx),
+                min_distance=self.min_dist,
+                max_distance=self.max_dist,
+                closest_only=False,
+            )
+            FOV_masks = FOV_masks | M
+
+        return vox_center[FOV_masks]
+
+    @py_utils.utils_cache.cache_to_file(
         lambda self, idx: self._cached_root_edited,
         lambda self, idx: f"unchanged_vox_nearest_center.{idx}.npy",
         serializer="numpy",
     )
     def get_unchanged_vox_nearest_center(self, idx):
+
+        vox = self.unchanged_vox_center()
         M = py_utils.utils_img.points_to_index_map(
-            self.unchanged_vox_center,
+            vox,
             self.get_intrinsic(idx),
             self.get_extrinsic(idx),
             *self.get_figsize(idx),
             min_distance=self.min_dist,
             max_distance=self.max_dist,
         )
-        return self.unchanged_vox_center[M[M >= 0]]
+        return vox[M[M >= 0]]
 
     @py_utils.utils_cache.cache_to_file(
         lambda self, idx: self._cached_root_edited,
@@ -221,15 +242,16 @@ class SingleScene(
         serializer="numpy",
     )
     def get_added_vox_nearest_center(self, idx):
+        vox = self.added_vox_center()
         M = py_utils.utils_img.points_to_index_map(
-            self.added_vox_center,
+            vox,
             self.get_intrinsic(idx),
             self.get_extrinsic(idx),
             *self.get_figsize(idx),
             min_distance=self.min_dist,
             max_distance=self.max_dist,
         )
-        return self.added_vox_center[M[M >= 0]]
+        return vox[M[M >= 0]]
 
     @py_utils.utils_cache.cache_to_file(
         lambda self, idx: self._cached_root_edited,
@@ -237,24 +259,25 @@ class SingleScene(
         serializer="numpy",
     )
     def get_deleted_vox_nearest_center(self, idx):
+        vox = self.deleted_vox_center()
         M = py_utils.utils_img.points_to_index_map(
-            self.deleted_vox_center,
+            vox,
             self.get_intrinsic(idx),
             self.get_extrinsic(idx),
             *self.get_figsize(idx),
             min_distance=self.min_dist,
             max_distance=self.max_dist,
         )
-        return self.deleted_vox_center[M[M >= 0]]
+        return vox[M[M >= 0]]
 
-    ###############################################
-    # PCD FORMULATIONS                            #
-    # at ROOT / SCENE_VERSION / DISTANCE / CAMERA #
-    ###############################################
+    ######################################
+    # PCD FORMULATIONS                   #
+    # at ROOT / SCENE_VERSION / DISTANCE #
+    ######################################
 
     @py_utils.utils_cache.cache_to_file(
-        lambda self, idx: self._cached_root_edited_rgb,
-        lambda self, idx: f"unchanged_vox_nearest_center_rgb.{idx}.npy",
+        lambda self, idx: self._cached_root_edited,
+        lambda self, idx: f"unchanged_vox_nearest_center.rgb.{idx}.npy",
         serializer="numpy",
     )
     def get_unchanged_vox_nearest_center_rgb(self, idx):
@@ -273,8 +296,8 @@ class SingleScene(
         return rgb
 
     @py_utils.utils_cache.cache_to_file(
-        lambda self, idx: self._cached_root_edited_rgb,
-        lambda self, idx: f"added_vox_nearest_center_rgb.{idx}.npy",
+        lambda self, idx: self._cached_root_edited,
+        lambda self, idx: f"added_vox_nearest_center.rgb.{idx}.npy",
         serializer="numpy",
     )
     def get_added_vox_nearest_center_rgb(self, idx):
@@ -293,8 +316,8 @@ class SingleScene(
         return rgb
 
     @py_utils.utils_cache.cache_to_file(
-        lambda self, idx: self._cached_root_edited_rgb,
-        lambda self, idx: f"deleted_vox_nearest_center_rgb.{idx}.npy",
+        lambda self, idx: self._cached_root_edited,
+        lambda self, idx: f"deleted_vox_nearest_center.rgb.{idx}.npy",
         serializer="numpy",
     )
     def get_deleted_vox_nearest_center_rgb(self, idx):
@@ -313,16 +336,16 @@ class SingleScene(
         return rgb
 
     @py_utils.utils_cache.cache_to_file(
-        lambda self, idx: self._cached_root_edited_rgb,
-        lambda self, idx: f"change_map.{idx}.npy",
+        lambda self, idx: self._cached_root_edited,
+        lambda self, idx: f"change_map.missed.{idx}.npy",
         serializer="numpy",
     )
-    def get_change_map(self, idx):
+    def get_missed_change_map(self, idx):
         cd_mask = super()._get_missing_change_map(idx)
         return cd_mask
 
     @py_utils.utils_cache.cache_to_file(
-        lambda self, idx: self._cached_root_edited_rgb,
+        lambda self, idx: self._cached_root_edited,
         lambda self, idx: f"change_map.outdated.{idx}.npy",
         serializer="numpy",
     )
@@ -330,10 +353,10 @@ class SingleScene(
         cd_mask = super()._get_outdated_change_map(idx)
         return cd_mask
 
-    ############################
-    # IMAGE TO 3D              #
-    # at ROOT / SCENE / CAMERA #
-    ############################
+    ###############################
+    # IMAGE                       #
+    # at ROOT / SCENE ID / CAMERA #
+    ###############################
 
     @py_utils.utils_cache.cache_to_file(
         lambda self, idx: self._cached_root_img,
@@ -343,6 +366,11 @@ class SingleScene(
     def get_RGB_img(self, idx):
         img = super().get_RGB_img(idx)
         return img
+
+    ############################
+    # IMAGE TO 3D              #
+    # at ROOT / SCENE / CAMERA #
+    ############################
 
     @py_utils.utils_cache.cache_to_file(
         lambda self, idx: self._cached_root_vision,
@@ -391,7 +419,7 @@ class SingleScene(
     def get_VGGT_vox_cdmap(self, idx):
 
         img_xyz = self.get_VGGT_xyz(idx)
-        img_cd = self.get_change_map(idx)
+        img_cd = self.get_missed_change_map(idx)
 
         img_xyz = img_xyz.reshape(-1, 3)
         img_cd = img_cd.reshape(-1, 1)

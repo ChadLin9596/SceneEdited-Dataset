@@ -3,24 +3,24 @@ import torch
 import numpy as np
 import depth_anything_3.api
 
-_key = "depth-anything/DA3METRIC-LARGE"
-
-MODEL = None
+MODEL = {}
 
 
 def get_model(_key):
     global MODEL
-    if MODEL is None:
-        MODEL = depth_anything_3.api.DepthAnything3.from_pretrained(_key)
-        MODEL.eval().cuda()
-    return MODEL
+
+    if _key not in MODEL:
+        model = depth_anything_3.api.DepthAnything3.from_pretrained(_key)
+        model.eval().cuda()
+        MODEL[_key] = model
+    return MODEL[_key]
 
 
 def clear_model():
     global MODEL
-    if MODEL is not None:
+    if len(MODEL) > 0:
         del MODEL
-        MODEL = None
+        MODEL = {}
         gc.collect()
         torch.cuda.empty_cache()
 
