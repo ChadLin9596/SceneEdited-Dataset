@@ -10,12 +10,14 @@ from . import dataset
 from . import loss
 
 
-class RandInserAndDelMixin:
+class RandInserAndDel:
 
-    _lock = multiprocessing.Lock()
-    _augment = {}
-    random_deletion = True
-    random_insertion = True
+    def __init__(self, random_deletion=False, random_insertion=False):
+
+        self._augment = {}
+        self.random_deletion = random_deletion
+        self.random_insertion = random_insertion
+        self._lock = multiprocessing.Lock()
 
     def fetch_augment(self):
 
@@ -73,7 +75,7 @@ class RandInserAndDelMixin:
 
 class LidarLidarCDWrapper(
     torch.utils.data.Dataset,
-    RandInserAndDelMixin,
+    RandInserAndDel,
 ):
 
     def __init__(
@@ -84,10 +86,12 @@ class LidarLidarCDWrapper(
         random_insertion=False,
         cd_label_strategy="hard",
     ):
+        super().__init__(
+            random_deletion=random_deletion,
+            random_insertion=random_insertion,
+        )
         self.scene = scene
         self.feat_choice = feat_choice
-        self.random_deletion = random_deletion
-        self.random_insertion = random_insertion
         self.cd_label_strategy = cd_label_strategy
 
     def __len__(self):
@@ -215,7 +219,7 @@ class LidarLidarCDWrapper(
 
 class LidarImageCDWrapper(
     torch.utils.data.Dataset,
-    RandInserAndDelMixin,
+    RandInserAndDel,
 ):
 
     def __init__(
@@ -226,10 +230,12 @@ class LidarImageCDWrapper(
         random_insertion=False,
         cd_label_strategy="soft",
     ):
+        super().__init__(
+            random_deletion=random_deletion,
+            random_insertion=random_insertion,
+        )
         self.scene = scene
         self.feat_choice = feat_choice
-        self.random_deletion = random_deletion
-        self.random_insertion = random_insertion
         self.cd_label_strategy = cd_label_strategy
 
     def __len__(self):
