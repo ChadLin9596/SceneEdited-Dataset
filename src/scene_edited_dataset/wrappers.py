@@ -40,8 +40,8 @@ class RandInserAndDel:
                     self.scene.scene_id,
                     ground_threshold=0.5,
                     num_cluster=num_cluster,
-                    max_size=30000,
-                    connectivity=26,
+                    max_size=6500,
+                    connectivity=18,
                     return_details=False,
                 )
 
@@ -91,6 +91,7 @@ class LidarLidarCDWrapper(
             random_insertion=random_insertion,
         )
         self.scene = scene
+        feat_choice = None if feat_choice == "NULL" else feat_choice
         self.feat_choice = feat_choice
         self.cd_label_strategy = cd_label_strategy
 
@@ -235,6 +236,7 @@ class LidarImageCDWrapper(
             random_insertion=random_insertion,
         )
         self.scene = scene
+        feat_choice = None if feat_choice == "NULL" else feat_choice
         self.feat_choice = feat_choice
         self.cd_label_strategy = cd_label_strategy
 
