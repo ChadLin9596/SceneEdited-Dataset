@@ -19,7 +19,17 @@ class RandInserAndDel:
         self.random_insertion = random_insertion
         self._lock = multiprocessing.Lock()
 
-    def fetch_augment(self):
+    def fetch_augment(
+        self,
+        # random deletion
+        ground_threshold=0.5,
+        max_size=6500,
+        connectivity=18,
+        # random insertion
+        max_distance=15,
+        area_per_point=3.0,
+        default_num_patches=5,
+    ):
 
         if len(self._augment) > 0:
             return self._augment
@@ -38,10 +48,10 @@ class RandInserAndDel:
                     self.scene.unchanged_vox_center() // voxel_size,
                     voxel_size,
                     self.scene.scene_id,
-                    ground_threshold=0.5,
+                    ground_threshold=ground_threshold,
                     num_cluster=num_cluster,
-                    max_size=6500,
-                    connectivity=18,
+                    max_size=max_size,
+                    connectivity=connectivity,
                     return_details=False,
                 )
 
@@ -51,10 +61,10 @@ class RandInserAndDel:
                     voxel_size,
                     self.scene.cameras.get_a_camera(0).xyz,
                     self.scene.scene_id,
-                    ground_threshold=0.5,
-                    max_distance=15.0,
-                    area_per_point=3.0,
-                    num_patches_max=5 + num_cluster,
+                    ground_threshold=ground_threshold,
+                    max_distance=max_distance,
+                    area_per_point=area_per_point,
+                    num_patches_max=default_num_patches + num_cluster,
                     return_details=False,
                 )
             self._augment["add"] = add_voxels
@@ -115,6 +125,7 @@ class LidarLidarCDWrapper(
             vox_unc_feat_2 = copy.deepcopy(vox_unc_feat_1)
             vox_add_feat = scene.get_added_vox_nearest_center_rgb(index)
             vox_del_feat = scene.get_deleted_vox_nearest_center_rgb(index)
+
         elif self.feat_choice is None:
             vox_unc_feat_1 = np.ones((len(vox_unc_1), 1))
             vox_unc_feat_2 = copy.deepcopy(vox_unc_feat_1)
@@ -257,13 +268,15 @@ class LidarImageCDWrapper(
         vox_lid_del = vox_lid_del // voxel_size
 
         # Image
-        vox_img, vox_img_feat = scene.get_VGGT_vox_rgb(idx)
+        vox_img, vox_img_rgb = scene.get_VGGT_vox_rgb(idx)
         vox_img = vox_img // voxel_size
 
         # voxel feature
         if self.feat_choice == "rgb":
             vox_lid_unc_feat = scene.get_unchanged_vox_nearest_center_rgb(idx)
             vox_lid_add_feat = scene.get_added_vox_nearest_center_rgb(idx)
+
+            vox_img_feat = vox_img_rgb
 
         elif self.feat_choice is None:
             vox_lid_unc_feat = np.ones((len(vox_lid_unc), 1))
