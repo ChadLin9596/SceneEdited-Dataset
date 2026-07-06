@@ -162,8 +162,8 @@ class LidarLidarCDWrapper(
         vox_cd_2 = func(vox_2, vox_del)
 
         # (N, 2)
-        vox_1_cd_labels = np.vstack([1 - vox_cd_1, vox_cd_1]).T
-        vox_2_cd_labels = np.vstack([1 - vox_cd_2, vox_cd_2]).T
+        vox_cd_labels_1 = np.vstack([1 - vox_cd_1, vox_cd_1]).T
+        vox_cd_labels_2 = np.vstack([1 - vox_cd_2, vox_cd_2]).T
 
         R = {
             "idx": index,
@@ -171,8 +171,8 @@ class LidarLidarCDWrapper(
             "vox_2": vox_2,
             "vox_feat_1": vox_feat_1,
             "vox_feat_2": vox_feat_2,
-            "vox_1_cd_gt": vox_1_cd_labels,
-            "vox_2_cd_gt": vox_2_cd_labels,
+            "vox_cd_gt_1": vox_cd_labels_1,
+            "vox_cd_gt_2": vox_cd_labels_2,
         }
         return R
 
@@ -313,8 +313,8 @@ class LidarImageCDWrapper(
         vox_feat_2 = vox_img_feat
         vox_cd_2 = func(vox_2, vox_del)
 
-        vox_1_cd_labels = np.vstack([1 - vox_cd_1, vox_cd_1]).T
-        vox_2_cd_labels = np.vstack([1 - vox_cd_2, vox_cd_2]).T
+        vox_cd_labels_1 = np.vstack([1 - vox_cd_1, vox_cd_1]).T
+        vox_cd_labels_2 = np.vstack([1 - vox_cd_2, vox_cd_2]).T
 
         R = {
             "idx": index,
@@ -322,7 +322,7 @@ class LidarImageCDWrapper(
             "vox_2": vox_2,
             "vox_feat_1": vox_feat_1,
             "vox_feat_2": vox_feat_2,
-            "vox_1_cd_gt": vox_1_cd_labels,
-            "vox_2_cd_gt": vox_2_cd_labels,
+            "vox_cd_gt_1": vox_cd_labels_1,
+            "vox_cd_gt_2": vox_cd_labels_2,
         }
         return R
