@@ -10,14 +10,7 @@ from . import dataset
 from . import loss
 
 
-class RandInserAndDel:
-
-    def __init__(self, random_deletion=False, random_insertion=False):
-
-        self._augment = {}
-        self.random_deletion = random_deletion
-        self.random_insertion = random_insertion
-        self._lock = multiprocessing.Lock()
+class RandInserAndDelMixin:
 
     def fetch_augment(
         self,
@@ -83,27 +76,64 @@ class RandInserAndDel:
         return
 
 
+class RandShiftAndRotateMixin:
+
+    def get_rotation_k(self):
+        return int(np.random.choice(self.rotation_ks))
+
+    def get_shift(self):
+        shift = np.array(self.shift_range)
+        shift = np.random.uniform(-shift, shift, size=(1, 3))
+        shift = shift.astype(np.int32)
+        return shift
+
+    def apply_rotation(self, vox, rotation_k, center):
+
+        if rotation_k == 0:
+            return vox
+
+        vox = augment._apply_rotation(vox, rotation_k, center)
+        return vox
+
+    def apply_shift(self, vox, shift):
+        return vox + shift
+
+
 class LidarLidarCDWrapper(
     torch.utils.data.Dataset,
-    RandInserAndDel,
+    RandInserAndDelMixin,
+    RandShiftAndRotateMixin,
 ):
 
     def __init__(
         self,
         scene: dataset.SingleScene,
         feat_choice="rgb",
+        cd_label_strategy="hard",
+        # RandInserAndDelMixin
         random_deletion=False,
         random_insertion=False,
-        cd_label_strategy="hard",
+        # RandShiftAndRotateMixin
+        shift_range=[0, 0, 0],
+        rotation_ks=[0],
     ):
-        super().__init__(
-            random_deletion=random_deletion,
-            random_insertion=random_insertion,
-        )
+
+        super().__init__()
+
         self.scene = scene
         feat_choice = None if feat_choice == "NULL" else feat_choice
         self.feat_choice = feat_choice
         self.cd_label_strategy = cd_label_strategy
+
+        # RandInserAndDelMixin
+        self._augment = {}
+        self.random_deletion = random_deletion
+        self.random_insertion = random_insertion
+        self._lock = multiprocessing.Lock()
+
+        # RandShiftAndRotateMixin
+        self.shift_range = shift_range
+        self.rotation_ks = rotation_ks
 
     def __len__(self):
         return len(self.scene)
@@ -213,9 +243,6 @@ class LidarLidarCDWrapper(
         vox_1_cd_labels = np.eye(2)[vox_1_cd_labels]
 
         vox_2_cd_labels = np.vstack([1 - vox_2_cd, vox_2_cd]).T
-        # vox_2_cd_labels = np.hstack([vox_unc_cd_2, vox_del_cd])
-        # vox_2_cd_labels = vox_2_cd_labels.astype(np.int32)
-        # vox_2_cd_labels = np.eye(2)[vox_2_cd_labels]
 
         R = {
             "idx": index,
@@ -229,27 +256,40 @@ class LidarLidarCDWrapper(
         return R
 
 
-class LidarImageCDWrapper(
+class LidarImageCDWrapper_(
     torch.utils.data.Dataset,
-    RandInserAndDel,
+    RandInserAndDelMixin,
+    RandShiftAndRotateMixin,
 ):
 
     def __init__(
         self,
         scene: dataset.SingleScene,
         feat_choice="rgb",
+        cd_label_strategy="soft",
+        # RandInserAndDelMixin
         random_deletion=False,
         random_insertion=False,
-        cd_label_strategy="soft",
+        # RandShiftAndRotateMixin
+        shift_range=[0, 0, 0],
+        rotation_ks=[0],
     ):
-        super().__init__(
-            random_deletion=random_deletion,
-            random_insertion=random_insertion,
-        )
+        super().__init__()
+
         self.scene = scene
         feat_choice = None if feat_choice == "NULL" else feat_choice
         self.feat_choice = feat_choice
         self.cd_label_strategy = cd_label_strategy
+
+        # RandInserAndDelMixin
+        self._augment = {}
+        self.random_deletion = random_deletion
+        self.random_insertion = random_insertion
+        self._lock = multiprocessing.Lock()
+
+        # RandShiftAndRotateMixin
+        self.shift_range = shift_range
+        self.rotation_ks = rotation_ks
 
     def __len__(self):
         return len(self.scene)
