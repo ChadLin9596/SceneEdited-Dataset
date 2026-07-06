@@ -1,4 +1,3 @@
-import copy
 import multiprocessing
 import numpy as np
 import torch

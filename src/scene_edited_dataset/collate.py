@@ -1,7 +1,6 @@
 import torch
 import numpy as np
 import MinkowskiEngine as ME
-from . import augment
 
 
 class MinkCollateFn:
@@ -12,8 +11,8 @@ class MinkCollateFn:
     def __call__(self, batches):
 
         indices = [b["idx"] for b in batches]
-        vox_1 = [b["vox_1"] for b in batches]
-        vox_2 = [b["vox_2"] for b in batches]
+        vox_1 = ME.utils.batched_coordinates([b["vox_1"] for b in batches])
+        vox_2 = ME.utils.batched_coordinates([b["vox_2"] for b in batches])
         vox_feat_1 = np.vstack([b["vox_feat_1"] for b in batches])
         vox_feat_2 = np.vstack([b["vox_feat_2"] for b in batches])
         vox_1_cd_gt = np.vstack([b["vox_1_cd_gt"] for b in batches])
@@ -24,8 +23,8 @@ class MinkCollateFn:
 
         return {
             "indices": indices,
-            "vox_1": ME.utils.batched_coordinates(vox_1),
-            "vox_2": ME.utils.batched_coordinates(vox_2),
+            "vox_1": vox_1,
+            "vox_2": vox_2,
             "vox_feat_1": torch.from_numpy(vox_feat_1).float(),
             "vox_feat_2": torch.from_numpy(vox_feat_2).float(),
             "vox_1_cd_gt": torch.from_numpy(vox_1_cd_gt).float(),
