@@ -1,4 +1,5 @@
 import torch
+import torch_geometric.data
 import numpy as np
 import MinkowskiEngine as ME
 
@@ -91,9 +92,76 @@ class PointTransformerCollateFn:
         }
 
 
+class TorchPoint3DCollateFn:
+
+    voxel_size = 0.2
+
+    def __call__(self, batches):
+
+        v_size = self.voxel_size
+
+        pos_1s = []
+        pos_2s = []
+        feat_1s = []
+        feat_2s = []
+        batch_1s = []
+        batch_2s = []
+        vox_1s = [b["vox_1"] for b in batches]
+        vox_2s = [b["vox_2"] for b in batches]
+        vox_cd_gt_1 = np.vstack([b["vox_cd_gt_1"] for b in batches])
+        vox_cd_gt_2 = np.vstack([b["vox_cd_gt_2"] for b in batches])
+
+        for n, b in enumerate(batches):
+
+            vox_1 = b["vox_1"]
+            vox_2 = b["vox_2"]
+            vox_feat_1 = b["vox_feat_1"]
+            vox_feat_2 = b["vox_feat_2"]
+
+            vox = np.vstack([vox_1, vox_2])
+            min_vox = np.min(vox, axis=0)
+
+            pos_1s.append((vox_1 - min_vox) * v_size + v_size / 2)
+            pos_2s.append((vox_2 - min_vox) * v_size + v_size / 2)
+            feat_1s.append(vox_feat_1)
+            feat_2s.append(vox_feat_2)
+            batch_1s.append(np.repeat(n, len(vox_1)))
+            batch_2s.append(np.repeat(n, len(vox_2)))
+
+        pos_1 = torch.from_numpy(np.concatenate(pos_1s)).float()
+        pos_2 = torch.from_numpy(np.concatenate(pos_2s)).float()
+        feat_1 = torch.from_numpy(np.concatenate(feat_1s)).float()
+        feat_2 = torch.from_numpy(np.concatenate(feat_2s)).float()
+        batch_1 = torch.from_numpy(np.concatenate(batch_1s)).long()
+        batch_2 = torch.from_numpy(np.concatenate(batch_2s)).long()
+
+        data1 = torch_geometric.data.Data(
+            x=feat_1,
+            pos=pos_1,
+            batch=batch_1,
+        )
+        data2 = torch_geometric.data.Data(
+            x=feat_2,
+            pos=pos_2,
+            batch=batch_2,
+        )
+        return {
+            "data1": data1,
+            "data2": data2,
+            "vox_1": vox_1s,
+            "vox_2": vox_2s,
+            "vox_cd_gt_1": torch.from_numpy(vox_cd_gt_1).float(),
+            "vox_cd_gt_2": torch.from_numpy(vox_cd_gt_2).float(),
+        }
+
+
 def make_ME_collate_fn():
     return MinkCollateFn()
 
 
 def make_PTF_collate_fn():
     return PointTransformerCollateFn()
+
+
+def make_torch_3Dpts_collate_fn():
+    return TorchPoint3DCollateFn()

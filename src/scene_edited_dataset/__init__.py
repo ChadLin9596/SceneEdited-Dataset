@@ -1,6 +1,10 @@
 import scene_point_etk.scene_db as scene_db
 from .wrappers import LidarImageCDWrapper, LidarLidarCDWrapper
-from .collate import make_ME_collate_fn, make_PTF_collate_fn
+from .collate import (
+    make_ME_collate_fn,
+    make_PTF_collate_fn,
+    make_torch_3Dpts_collate_fn,
+)
 from .dataset import SingleScene
 
 
