@@ -1,6 +1,14 @@
 import os
 import pickle
+import subprocess
+import shutil
+import tempfile
+import sqlite3
+from PIL import Image
+
 import numpy as np
+import py_utils.utils
+import py_utils.utils_colmap
 import py_utils.utils_img
 import py_utils.utils_align
 
@@ -641,6 +649,250 @@ class DUSt3RMixin:
         cd_map = src_img_seq._reverse_transforms(cd_map)
         cd_map = tgt_img_seq._apply_transforms(cd_map)
         return cd_map
+
+
+class ColMapMixin:
+
+    def _get_info_from_colmap(self):
+        """
+        assume colmap cli has been installed
+        assume DepV3Mixin & YOLOMixin have been inherited
+        """
+
+        if len(self.cameras) != 1:
+            raise NotImplementedError()
+
+        project_dir = tempfile.mkdtemp(prefix="colmap_")
+
+        # fmt: off
+        images_dir =       os.path.join(project_dir, "images")
+        masks_dir =        os.path.join(project_dir, "masks")
+        sparse_dir =       os.path.join(project_dir, "sparse")
+        triangulated_dir = os.path.join(project_dir, "triangulated", "sparse")
+        dense_dir =        os.path.join(project_dir, "dense")
+        dense_depth_dir =  os.path.join(project_dir, "dense", "stereo", "depth_maps")
+        dense_normal_dir = os.path.join(project_dir, "dense", "stereo", "normal_maps")
+        db_path =          os.path.join(project_dir, "database.db")
+
+        os.makedirs(images_dir,       exist_ok=False)
+        os.makedirs(masks_dir,        exist_ok=False)
+        os.makedirs(sparse_dir,       exist_ok=False)
+        os.makedirs(triangulated_dir, exist_ok=False)
+        os.makedirs(dense_dir,        exist_ok=False)
+        # fmt: on
+
+        N = len(self)
+        n_fill = len(str(N)) + 1
+
+        print(f"project: {project_dir}")
+        print("[1/7] writing images and masks")
+        for i in range(N):
+
+            img = (self.get_RGB_img(i) * 255).astype(np.uint8)
+            sky_mask = self.get_DA_sky(i, self.cameras)  # DepV3Mixin
+            mov_mask = self.get_yolo_car(i, self.cameras)  # YOLOMixin
+
+            # sky & car -> 0, others -> 255
+            combined = (sky_mask | mov_mask).astype(np.uint8) * 255
+            combined = 255 - combined
+
+            name = f"frame_{str(i + 1).zfill(n_fill)}.jpg"
+            mask_path = os.path.join(masks_dir, name + ".png")
+            img_path = os.path.join(images_dir, name)
+
+            Image.fromarray(combined).save(mask_path)
+            Image.fromarray(img).save(img_path)
+
+        # assume all images come from a camera (shared intrinsic)
+        K = self.get_intrinsic(0)
+        fx, fy, cx, cy = K[0, 0], K[1, 1], K[0, 2], K[1, 2]
+        camera_params = f"{fx},{fy},{cx},{cy}"
+
+        # fmt: off
+        print("[2/7] feature extraction")
+        subprocess.run(
+            [
+                "colmap", "feature_extractor",
+                "--database_path",             db_path,
+                "--image_path",                images_dir,
+                "--ImageReader.mask_path",     masks_dir,
+                "--ImageReader.camera_model",  "PINHOLE",
+                "--ImageReader.camera_params", camera_params,
+                # assume all images come from a camera
+                "--ImageReader.single_camera",            "1",
+                "--SiftExtraction.max_num_features",      "16384",
+                "--SiftExtraction.estimate_affine_shape", "1",
+                "--SiftExtraction.domain_size_pooling",   "1",
+            ],
+            check=True,
+        )
+        # fmt: on
+
+        # fmt: off
+        print("[3/7] sequential matching")
+        subprocess.run(
+            [
+                "colmap", "sequential_matcher",
+                "--database_path", db_path,
+                "--SequentialMatching.overlap",      "20",
+                "--FeatureMatching.guided_matching", "1",
+            ],
+            check=True,
+        )
+        # fmt: on
+
+        # fetch colmap internal id map
+        db = sqlite3.connect(db_path)
+        cmd = "SELECT image_id, name FROM images ORDER BY image_id"
+        db_map = {}
+        for img_id, name in db.execute(cmd).fetchall():
+            db_map[name] = img_id
+        db.close()
+
+        # assume all images share the same height, width
+        H, W = self.get_figsize(0)
+        with open(os.path.join(sparse_dir, "cameras.txt"), "w") as fd:
+            fd.write("# CAMERA_ID, MODEL, WIDTH, HEIGHT, PARAMS[]\n")
+            fd.write(f"1 PINHOLE {W} {H} {fx} {fy} {cx} {cy}")
+
+        # fmt: off
+        with open(os.path.join(sparse_dir, "images.txt"), "w") as fd:
+            fd.write("# IMAGE_ID, QW, QX, QY, QZ, TX, TY, TZ, CAMERA_ID, NAME\n")
+            fd.write("# POINTS2D[] as (X, Y, POINT3D_ID)\n")
+
+            for i in range(N):
+                E = self.get_extrinsic(i)
+                _R = E[:3, :3]
+                _t = E[:3, 3]
+                R = _R.T
+                t = -_R.T @ _t
+                Q = py_utils.utils.R_to_Q(R)
+                qx, qy, qz, qw = Q
+                tx, ty, tz = t
+
+                name = f"frame_{str(i + 1).zfill(n_fill)}.jpg"
+                fd.write(f"{db_map[name]} {qw} {qx} {qy} {qz} {tx} {ty} {tz} 1 {name}\n")
+                fd.write("\n")
+        # fmt: on
+        with open(os.path.join(sparse_dir, "points3D.txt"), "w"):
+            pass
+
+        # fmt: off
+        print("[4/7] point triangulation")
+        subprocess.run(
+            [
+                "colmap", "point_triangulator",
+                "--database_path", db_path,
+                "--image_path",    images_dir,
+                "--input_path",    sparse_dir,
+                "--output_path",   triangulated_dir,
+                "--Mapper.ba_refine_focal_length", "0",
+                "--Mapper.ba_refine_extra_params", "0",
+            ],
+            check=True,
+        )
+        # fmt: on
+
+        # fmt: off
+        print("[5/7] image undistortion")
+        subprocess.run(
+            [
+                "colmap", "image_undistorter",
+                "--image_path", images_dir,
+                "--input_path", triangulated_dir,
+                "--output_path", dense_dir,
+            ],
+            check=True,
+        )
+        # fmt: on
+
+        # fmt: off
+        print("[6/7] patch match stereo")
+        subprocess.run(
+            [
+                "colmap", "patch_match_stereo",
+                "--workspace_path", dense_dir,
+                "--PatchMatchStereo.num_iterations", "10",
+                "--PatchMatchStereo.window_radius", "7",
+                "--PatchMatchStereo.depth_min", "1",
+                "--PatchMatchStereo.depth_max", "100",
+                "--PatchMatchStereo.geom_consistency", "1",
+            ],
+            check=True,
+        )
+        # fmt: on
+
+        print("[7/7] archive depth and normal")
+        info = {
+            "depth.photometric": [],
+            "depth.geometric": [],
+            "normal.photometric": [],
+            "normal.geometric": [],
+        }
+        for i in range(N):
+
+            name = f"frame_{str(i + 1).zfill(n_fill)}.jpg"
+            p_name = name + ".photometric.bin"
+            g_name = name + ".geometric.bin"
+
+            f_dep_p = os.path.join(dense_depth_dir, p_name)
+            f_dep_g = os.path.join(dense_depth_dir, g_name)
+            f_nor_p = os.path.join(dense_normal_dir, p_name)
+            f_nor_g = os.path.join(dense_normal_dir, g_name)
+
+            read = py_utils.utils_colmap.read_bin
+            info["depth.photometric"].append(read(f_dep_p))
+            info["depth.geometric"].append(read(f_dep_g))
+            info["normal.photometric"].append(read(f_nor_p))
+            info["normal.geometric"].append(read(f_nor_g))
+
+        print(f"done and remove {project_dir}")
+        shutil.rmtree(project_dir)
+
+        return info
+
+    def _cached_COLMAP_info(self):
+
+        if hasattr(self, "_colmap_info_memo"):
+            return self._colmap_info_memo
+
+        path = os.path.join(self._cached_root_img, "colmap_info.pkl")
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                self._colmap_info_memo = pickle.load(f)
+            return self._colmap_info_memo
+
+        results = self._get_info_from_colmap()
+        os.makedirs(self._cached_root_img, exist_ok=True)
+        with open(path, "wb") as f:
+            pickle.dump(results, f)
+
+        self._colmap_info_memo = results
+        return self._colmap_info_memo
+
+    def _get_COLMAP_depth(self, idx):
+        return self._cached_COLMAP_info()["depth.geometric"][idx][..., 0]
+
+    def _get_COLMAP_xyz(self, idx):
+
+        d = self._get_COLMAP_depth(idx)
+        K = self.get_intrinsic(idx)
+        E = self.get_extrinsic(idx)
+        H, W = self.get_figsize(idx)
+        xyz = py_utils.utils_img.depth_image_to_points(d, K, E, H, W)
+        xyz = xyz.reshape(H, W, 3)
+
+        valid_M = d > 0
+        valid_M[d < self.min_dist] = False
+        valid_M[d > self.max_dist] = False
+        valid_M[self.get_yolo_car(idx, self.cameras)] = False
+        valid_M[self.get_DA_sky(idx, self.cameras)] = False
+
+        xyz[~valid_M] = np.nan
+        return xyz
+
+    def _get_COLMAP_normal(self, idx):
+        return self._cached_COLMAP_info()["normal.geometric"][idx]
 
 
 class SceneMeta:
