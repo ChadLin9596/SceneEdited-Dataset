@@ -347,3 +347,127 @@ def _get_info_from_yolo26(scene_id):
 
         results[img_seq.camera] = img_mask_seq
     return results
+
+
+def _get_info_from_mapanything(scene_id):
+
+    import mapanything.models
+
+    _key = "facebook/map-anything"
+    map_any_model = mapanything.models.MapAnything.from_pretrained(_key)
+    map_any_model = map_any_model.to("cuda")
+
+    # copied from UniCeption.models.encoders.image_normalizations.py
+    _dinov2_mean = np.r_[0.4850, 0.4560, 0.4060]
+    _dinov2_std = np.r_[0.2290, 0.2240, 0.2250]
+
+    results = {}
+
+    camera_seq = _hardcoded_camera_vggt(scene_id)
+
+    for img_seq in camera_seq.list_image_sequences():
+
+        _views = []
+        for i in range(len(img_seq)):
+
+            # equivalent to mapanything.utils.image.preprocess_inputs
+            img = img_seq.get_an_image(i) / 255.0
+            img = (img - _dinov2_mean) / _dinov2_std
+            img = np.transpose(img, [2, 0, 1])  # (3, H, W)
+            img = img[None, ...]  # (1, 3, H, W)
+            img = torch.from_numpy(img).float()
+
+            K = img_seq.intrinsic
+            E = img_seq.extrinsic[i]
+            K = torch.from_numpy(K).float().cuda().unsqueeze(0)
+            E = torch.from_numpy(E).float().cuda().unsqueeze(0)
+
+            _view = {
+                "img": img.to("cuda"),
+                "data_norm_type": ["dinov2"],
+                "intrinsics": K.to("cuda"),
+                "camera_poses": E.to("cuda"),
+                "is_metric_scale": torch.tensor([True], device="cuda"),
+            }
+            _views.append(_view)
+
+        # GEOMETRY OUTPUTS:
+        # pts3d:           3D points in world coordinates
+        # pts3d_cam:       skip it (duplicated role of pts3d)
+        # depth_z:         Z-depth in camera frame
+        # depth_along_ray: depth along ray in camera frame
+
+        # CAMERA OUTPUTS
+        # ray_directions: Ray directions in camera frame
+        # intrinsics:     Recovered pinhole camera intrinsics
+        # camera_poses:   cam2world poses in world frame
+        # cam_trans:      skip it (duplicated role of camera_poses)
+        # cam_quats:      skip it (duplicated role of camera_poses)
+
+        # QUALITY AND MASKING
+        # conf:                      Per-pixel confidence scores
+        # mask:                      Combined validity mask
+        # non_ambiguous_mask:        Non-ambiguous regions
+        # non_ambiguous_mask_logits: Mask logits
+
+        # SCALING
+        # metric_scaling_factor: Applied metric scaling
+
+        # ORIGINAL INPUT
+        # img_no_norm: skip it (no needed)
+        _preds = map_any_model.infer(
+            _views,
+            memory_efficient_inference=True,
+            minibatch_size=None,
+            use_amp=True,
+            amp_dtype="bf16",
+            apply_mask=True,
+            mask_edges=True,
+            apply_confidence_mask=False,
+            confidence_percentile=10,
+            use_multiview_confidence=False,
+            ignore_calibration_inputs=False,
+            ignore_depth_inputs=False,
+            ignore_pose_inputs=False,
+            ignore_depth_scale_inputs=False,
+            ignore_pose_scale_inputs=False,
+        )
+
+        _rs = {
+            "pts3d": [],
+            "depth_z": [],
+            "depth_along_ray": [],
+            "ray_directions": [],
+            "intrinsics": [],
+            "camera_poses": [],
+            "conf": [],
+            "mask": [],
+            "non_ambiguous_mask": [],
+            "non_ambiguous_mask_logits": [],
+            "metric_scaling_factor": [],
+        }
+
+        # fmt: off
+        for pred in _preds:
+            _rs["pts3d"].append(pred["pts3d"].cpu().numpy())
+            _rs["depth_z"].append(pred["depth_z"].cpu().numpy())
+            _rs["depth_along_ray"].append(pred["depth_along_ray"].cpu().numpy())
+            _rs["ray_directions"].append(pred["ray_directions"].cpu().numpy())
+            _rs["intrinsics"].append(pred["intrinsics"].cpu().numpy())
+            _rs["camera_poses"].append(pred["camera_poses"].cpu().numpy())
+            _rs["conf"].append(pred["conf"].cpu().numpy())
+            _rs["mask"].append(pred["mask"].cpu().numpy())
+            _rs["non_ambiguous_mask"].append(pred["non_ambiguous_mask"].cpu().numpy())
+            _rs["non_ambiguous_mask_logits"].append(pred["non_ambiguous_mask_logits"].cpu().numpy())
+            _rs["metric_scaling_factor"].append(pred["metric_scaling_factor"].cpu().numpy())
+        # fmt: on
+
+        _rs = {k: np.concatenate(v, axis=0) for k, v in _rs.items()}
+        results[img_seq.camera] = _rs
+
+        del _views, _preds
+        torch.cuda.empty_cache()
+
+    del map_any_model
+    torch.cuda.empty_cache()
+    return results

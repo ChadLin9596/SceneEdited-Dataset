@@ -92,6 +92,44 @@ class PointTransformerCollateFn:
         }
 
 
+class PointTransformerCollateFn2:
+
+    voxel_size = 0.2
+
+    def __call__(self, batches):
+
+        indices = [b["idx"] for b in batches]
+        original_vox_1 = [b["vox_1"] for b in batches]
+        original_vox_2 = [b["vox_2"] for b in batches]
+
+        offset_1 = np.cumsum([len(b["vox_1"]) for b in batches])
+        offset_2 = np.cumsum([len(b["vox_2"]) for b in batches])
+
+        vox_1 = np.vstack(original_vox_1)
+        vox_2 = np.vstack(original_vox_2)
+        min_vox = np.min(np.vstack([vox_1, vox_2]), axis=0)
+        vox_1 = vox_1 - min_vox
+        vox_2 = vox_2 - min_vox
+        vox_feat_1 = np.vstack([b["vox_feat_1"] for b in batches])
+        vox_feat_2 = np.vstack([b["vox_feat_2"] for b in batches])
+        vox_cd_gt_1 = np.vstack([b["vox_cd_gt_1"] for b in batches])
+        vox_cd_gt_2 = np.vstack([b["vox_cd_gt_2"] for b in batches])
+
+        return {
+            "indices": indices,
+            "original_vox_1": original_vox_1,
+            "original_vox_2": original_vox_2,
+            "offset_1": torch.from_numpy(offset_1).int(),
+            "offset_2": torch.from_numpy(offset_2).int(),
+            "vox_1": torch.from_numpy(vox_1).int(),
+            "vox_2": torch.from_numpy(vox_2).int(),
+            "vox_feat_1": torch.from_numpy(vox_feat_1).float(),
+            "vox_feat_2": torch.from_numpy(vox_feat_2).float(),
+            "vox_cd_gt_1": torch.from_numpy(vox_cd_gt_1).float(),
+            "vox_cd_gt_2": torch.from_numpy(vox_cd_gt_2).float(),
+        }
+
+
 class TorchPoint3DCollateFn:
 
     voxel_size = 0.2
@@ -161,6 +199,10 @@ def make_ME_collate_fn():
 
 def make_PTF_collate_fn():
     return PointTransformerCollateFn()
+
+
+def make_PTF_collate_fn2():
+    return PointTransformerCollateFn2()
 
 
 def make_torch_3Dpts_collate_fn():

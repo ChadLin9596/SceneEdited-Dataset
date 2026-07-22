@@ -40,6 +40,7 @@ def main(scene_id, version, overwrite=False):
     scene._cached_MAST3R_info()
     scene._cached_YOLO26_info()
     scene._cached_COLMAP_info()
+    scene._cached_MapAnything_info()
 
     N = len(scene)
 

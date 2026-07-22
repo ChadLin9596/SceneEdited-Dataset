@@ -30,6 +30,7 @@ from .img_seq import (
     _get_info_from_dust3r,
     _get_info_from_mast3r,
     _get_info_from_yolo26,
+    _get_info_from_mapanything,
 )
 
 
@@ -116,14 +117,20 @@ class DepV3Mixin:
         info = self._cached_DA_info()[cam]
 
         img_seq = self.cameras.list_image_sequences()[cam_idx]
+        D = info["depths"][img_idx]
         xyz = py_utils.utils_img.depth_image_to_points(
-            info["depths"][img_idx],
+            D,
             img_seq.intrinsic,
             img_seq.extrinsic[img_idx],
             *img_seq.figsize,
         )
         xyz = xyz.reshape(*img_seq.figsize, 3)
-        xyz[info["skies"][img_idx] > 0.5] = np.nan
+
+        valid = info["skies"][img_idx] <= 0.5
+        valid[D < self.min_dist] = False
+        valid[D > self.max_dist] = False
+        valid[self.get_yolo_car(idx, self.cameras)] = False
+        xyz[~valid] = np.nan
         return xyz
 
     def get_DA_sky(self, idx, target_cam):
@@ -893,6 +900,116 @@ class ColMapMixin:
 
     def _get_COLMAP_normal(self, idx):
         return self._cached_COLMAP_info()["normal.geometric"][idx]
+
+
+class MapAnythingMixin:
+
+    def _cached_MapAnything_info(self):
+
+        if hasattr(self, "_mapany_info_memo"):
+            return self._mapany_info_memo
+
+        path = os.path.join(self._cached_root_img, "mapany_info.pkl")
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                self._mapany_info_memo = pickle.load(f)
+            return self._mapany_info_memo
+
+        results = _get_info_from_mapanything(self.scene_id)
+        os.makedirs(self._cached_root_img, exist_ok=True)
+        with open(path, "wb") as f:
+            pickle.dump(results, f)
+
+        self._mapany_info_memo = results
+        return self._mapany_info_memo
+
+    def _get_mapany_raw_xyz(self, idx):
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+
+        # H, W, 3
+        return self._cached_MapAnything_info()[cam]["pts3d"][img_idx]
+
+    def _get_mapany_depth(self, idx):
+
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+        return self._cached_MapAnything_info()[cam]["depth_z"][img_idx]
+
+    def _get_mapany_depth_along_ray(self, idx):
+
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+        return self._cached_MapAnything_info()[cam]["depth_along_ray"][img_idx]
+
+    def _get_mapany_ray_direction(self, idx):
+
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+        return self._cached_MapAnything_info()[cam]["ray_directions"][img_idx]
+
+    def _get_mapany_K(self, idx):
+
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+        return self._cached_MapAnything_info()[cam]["intrinsics"][img_idx]
+
+    def _get_mapany_E(self, idx):
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+        return self._cached_MapAnything_info()[cam]["camera_poses"][img_idx]
+
+    def _get_mapany_conf(self, idx):
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+        return self._cached_MapAnything_info()[cam]["conf"][img_idx]
+
+    def _get_mapany_mask(self, idx):
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+        return self._cached_MapAnything_info()[cam]["mask"][img_idx]
+
+    def _get_mapany_non_ambig_mask(self, idx):
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+        key = "non_ambiguous_mask"
+        return self._cached_MapAnything_info()[cam][key][img_idx]
+
+    def _get_mapany_non_ambig_mask_logits(self, idx):
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+        key = "non_ambiguous_mask_logits"
+        return self._cached_MapAnything_info()[cam][key][img_idx]
+
+    def _get_mapany_xyz(self, idx):
+
+        cam_idx, _ = self._idx_to_img_idx[idx]
+
+        # H, W, 3
+        xyz = self._get_mapany_raw_xyz(idx)
+        H, W = xyz.shape[:2]
+        xyz = xyz.reshape(-1, 3)
+
+        # transform from mapany world frame (1st img)to the lidar world frame
+        E = self.cameras.get_a_camera(cam_idx).extrinsic[0]
+        R = E[:3, :3]
+        t = E[:3, 3]
+        xyz = (R @ xyz.T).T + t
+        xyz = xyz.reshape(H, W, 3)
+
+        # depth filter & valid mask
+        M = self._get_mapany_mask(idx)[..., 0]  # (H, W)
+        D = self._get_mapany_depth_along_ray(idx)[..., 0]  # (H, W)
+        valid_M = D > 0
+        valid_M[D < self.min_dist] = False
+        valid_M[D > self.max_dist] = False
+        valid_M[self.get_yolo_car(idx, self.cameras)] = False
+        valid_M[self.get_DA_sky(idx, self.cameras)] = False
+        valid_M = valid_M & M
+
+        xyz[~valid_M] = np.nan
+
+        return xyz
 
 
 class SceneMeta:

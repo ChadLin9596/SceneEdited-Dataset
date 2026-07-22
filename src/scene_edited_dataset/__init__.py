@@ -3,6 +3,7 @@ from .wrappers import LidarImageCDWrapper, LidarLidarCDWrapper
 from .collate import (
     make_ME_collate_fn,
     make_PTF_collate_fn,
+    make_PTF_collate_fn2,
     make_torch_3Dpts_collate_fn,
 )
 from .dataset import SingleScene

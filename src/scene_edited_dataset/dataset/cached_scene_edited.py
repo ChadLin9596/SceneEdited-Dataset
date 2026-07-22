@@ -47,6 +47,7 @@ class SingleScene(
     mixins.MASt3RMixin,
     mixins.DUSt3RMixin,
     mixins.ColMapMixin,
+    mixins.MapAnythingMixin,
     mixins.SceneMeta,
     scene_edited.SingleScene,
 ):
@@ -402,6 +403,10 @@ class SingleScene(
 
     def get_COLMAP_xyz(self, idx):
         xyz = super()._get_COLMAP_xyz(idx)
+        return xyz
+
+    def get_mapany_xyz(self, idx):
+        xyz = super()._get_mapany_xyz(idx)
         return xyz
 
     def get_VGGT_vox_rgb(self, idx):
