@@ -4,6 +4,7 @@ import subprocess
 import shutil
 import tempfile
 import sqlite3
+import pptk.kdtree
 from PIL import Image
 
 import numpy as np
@@ -11,6 +12,7 @@ import py_utils.utils
 import py_utils.utils_colmap
 import py_utils.utils_img
 import py_utils.utils_align
+import py_utils.utils_open3d
 
 import scene_point_etk.argoverse2 as argo2
 import scene_point_etk.utils as scene_utils
@@ -191,6 +193,16 @@ class VggtMixin:
         _, img_idx = self._idx_to_img_idx[idx]
         cam = self.get_camera_name(idx)
         return self._cached_VGGT_info()[cam]["dense_confs"][img_idx]
+
+    def get_VGGT_raw_intrinsic(self, idx):
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+        return self._cached_VGGT_info()[cam]["intrinsics"][img_idx]
+
+    def get_VGGT_raw_extrinsic(self, idx):
+        _, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+        return self._cached_VGGT_info()[cam]["extrinsics"][img_idx]
 
     def _get_VGGT_xyz(
         self,
@@ -1010,6 +1022,94 @@ class MapAnythingMixin:
         xyz[~valid_M] = np.nan
 
         return xyz
+
+
+class MeshMixin:
+
+    def _generate_deleted_mesh(self):
+
+        func = py_utils.utils_open3d.create_mesh_from_point_cloud_poisson
+        meshes = func(self.deleted_vox_center())
+        return meshes
+
+    def _generate_unchanged_nonground_meshes(self):
+
+        # remove ground points
+        xyz = self.unchanged_vox_center()
+        nonground_masks = np.ones(len(xyz), dtype=bool)
+        _, ground_inds = scene_utils.infer_ground_points_by_av2_log_id(
+            self.scene_id,
+            xyz,
+            threshold=1.0,
+            return_indices=True,
+        )
+        nonground_masks[ground_inds] = False
+        xyz = xyz[nonground_masks]
+
+        # cluster non-ground objects
+        labels = py_utils.utils_open3d.labels_from_cluster_dbscan(
+            xyz,
+            eps=0.4,
+            min_points=10,
+        )
+
+        # build mesh for each non-ground object
+        meshes = {}
+        uni_labels = np.unique(labels)
+        prog = py_utils.utils.ProgressTimer()
+        prog.tic(len(uni_labels))
+        for L in uni_labels:
+
+            # ignore noisy points
+            if L == -1:
+                prog.toc()
+                continue
+
+            M = labels == L
+
+            # ignore small cluster
+            if np.sum(M) < 30:
+                prog.toc()
+                continue
+
+            func = py_utils.utils_open3d.create_mesh_from_point_cloud_poisson
+            mesh = func(xyz[M])
+            meshes[L] = mesh
+            prog.toc()
+
+        return meshes
+
+    def _generate_unchanged_ground_mesh(self):
+
+        # extract ground points
+        xyz = self.unchanged_vox_center()
+        ground_masks = np.zeros(len(xyz), dtype=bool)
+        _, ground_inds = scene_utils.infer_ground_points_by_av2_log_id(
+            self.scene_id,
+            xyz,
+            threshold=1.0,
+            return_indices=True,
+        )
+        ground_masks[ground_inds] = True
+        xyz = xyz[ground_masks]
+
+        # create mesh by poission surface reconstruction
+        func = py_utils.utils_open3d.create_mesh_from_point_cloud_poisson
+        _, details = func(xyz, return_details=True)
+
+        # remove vertices by z difference
+        _tree = pptk.kdtree._build(xyz)
+        _indices = pptk.kdtree._query(_tree, details["vertices"], k=1)
+        _indices = np.hstack(_indices)
+        _dists = np.abs(details["vertices"][:, 2] - xyz[_indices][:, 2])
+
+        func = py_utils.utils_open3d._remove_mesh_vertices_by_masks
+        mesh = func(details, _dists > 1.0)
+
+        return mesh
+
+    def _generate_added_mesh(self):
+        raise NotImplementedError
 
 
 class SceneMeta:
