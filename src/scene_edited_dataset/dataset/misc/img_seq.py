@@ -209,6 +209,10 @@ def _get_info_from_vggt(scene_id):
         rs = {
             "dense_pts3d": [],
             "dense_confs": [],
+            "dense_depthmaps": [],
+            "dense_depth_confs": [],
+            "intrinsics": [],
+            "extrinsics": [],
         }
         H, W = img_seq.figsize
         for start, end in zip(indices[:-1], indices[1:]):
@@ -220,8 +224,15 @@ def _get_info_from_vggt(scene_id):
 
             N = len(rgb_images)
             info = scene_edited_vggt.get_reconstruction_from_images(rgb_images)
+
+            # fmt: off
             rs["dense_pts3d"].append(info["dense_pts3d"].reshape(N, H, W, 3))
             rs["dense_confs"].append(info["dense_confs"].reshape(N, H, W))
+            rs["dense_depthmaps"].append(info["dense_depthmaps"].reshape(N, H, W))
+            rs["dense_depth_confs"].append(info["dense_depth_confs"].reshape(N, H, W))
+            rs["intrinsics"].append(info["intrinsics"].reshape(N, 3, 3))
+            rs["extrinsics"].append(info["extrinsics"].reshape(N, 4, 4))
+            # fmt: on
 
         rs = {k: np.concatenate(v, axis=0) for k, v in rs.items()}
         results[img_seq.camera] = rs
