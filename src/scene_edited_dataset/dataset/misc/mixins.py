@@ -1137,7 +1137,7 @@ class SceneMeta:
 
             xyz = self.get_VGGT_xyz(i)
             valid = ~np.any(np.isnan(xyz), axis=-1)
-            cd = self.get_change_map(i)
+            cd = self.get_missed_change_map(i)
             if np.any(cd & valid):
                 indices.append(i)
 
@@ -1162,7 +1162,7 @@ class SceneMeta:
             H, W = self.get_figsize(i)
             xyz = self.get_VGGT_xyz(i)
             valid = ~np.any(np.isnan(xyz), axis=-1)
-            cd = self.get_change_map(i)
+            cd = self.get_missed_change_map(i)
 
             cd_valid = cd & valid
             ratios["full_img"].append(1.0 * np.sum(cd_valid) / H / W)

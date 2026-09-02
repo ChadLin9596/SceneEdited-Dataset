@@ -204,6 +204,51 @@ class SingleScene:
         self._origin_lidar_sweeps_xyz = self.origin_lidar_sweeps.xyz
         return self._origin_lidar_sweeps_xyz
 
+    @property
+    def deleted_lidar_sweeps(self):
+        if hasattr(self, "_deleted_lidar_sweeps"):
+            return self._deleted_lidar_sweeps
+
+        if self.version is None:
+            orig_sweeps = self.origin_lidar_sweeps
+            self._deleted_lidar_sweeps = orig_sweeps - orig_sweeps
+            return self._deleted_lidar_sweeps
+
+        from_sweeps = argo2.SweepSequence.from_sweeps
+
+        _deleted_lidar_sweeps = self.edited_scene.deleted_lidar_sweeps
+        _deleted_lidar_sweeps = from_sweeps(_deleted_lidar_sweeps)
+        self._deleted_lidar_sweeps = _deleted_lidar_sweeps
+        return self._deleted_lidar_sweeps
+
+    @property
+    def deleted_lidar_sweeps_xyz(self):
+        if hasattr(self, "_deleted_lidar_sweeps_xyz"):
+            return self._deleted_lidar_sweeps_xyz
+
+        self._deleted_lidar_sweeps_xyz = self.deleted_lidar_sweeps.xyz
+        return self._deleted_lidar_sweeps_xyz
+
+    @property
+    def edited_lidar_sweeps(self):
+        if hasattr(self, "_edited_lidar_sweeps"):
+            return self._edited_lidar_sweeps
+
+        if self.version is None:
+            return self.origin_lidar_sweeps
+
+        sweeps = self.origin_lidar_sweeps - self.deleted_lidar_sweeps
+        self._edited_lidar_sweeps = sweeps
+        return self._edited_lidar_sweeps
+
+    @property
+    def edited_lidar_sweeps_xyz(self):
+        if hasattr(self, "_edited_lidar_sweeps_xyz"):
+            return self._edited_lidar_sweeps_xyz
+
+        self._edited_lidar_sweeps_xyz = self.edited_lidar_sweeps.xyz
+        return self._edited_lidar_sweeps_xyz
+
     ##########
     # CAMERA #
     ##########

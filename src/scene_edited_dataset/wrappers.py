@@ -186,6 +186,7 @@ class LidarImageCDWrapper(
     def __init__(
         self,
         scene: dataset.SingleScene,
+        method="vggt",
         feat_choice="rgb",
         cd_label_strategy="soft",
         # RandInserAndDelMixin
@@ -201,6 +202,7 @@ class LidarImageCDWrapper(
         feat_choice = None if feat_choice == "NULL" else feat_choice
         self.feat_choice = feat_choice
         self.cd_label_strategy = cd_label_strategy
+        self.method = method
 
         # RandInserAndDelMixin
         self._augment = {}
@@ -230,7 +232,17 @@ class LidarImageCDWrapper(
         vox_add_rgb = scene.get_added_vox_nearest_center_rgb(index)
 
         # Image
-        vox_img, vox_img_rgb = scene.get_VGGT_vox_rgb(index)
+        if self.method == "vggt":
+            vox_img, vox_img_rgb = scene.get_VGGT_vox_rgb(index)
+        elif self.method == "mapany":
+            vox_img, vox_img_rgb = scene.get_mapany_vox_rgb(index)
+        elif self.method == "depany":
+            vox_img, vox_img_rgb = scene.get_DA_vox_rgb(index)
+        elif self.method == "colmap":
+            vox_img, vox_img_rgb = scene.get_colmap_vox_rgb(index)
+        else:
+            raise ValueError
+
         vox_img = vox_img // voxel_size
 
         # ============================= #
