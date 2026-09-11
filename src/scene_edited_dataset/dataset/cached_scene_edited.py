@@ -200,6 +200,62 @@ class SingleScene(
 
         return vox_center[FOV_masks]
 
+    @py_utils.utils_cache.cache_to_file(
+        lambda self, idx, ratio: self._cached_root_vision,
+        lambda self, idx, ratio: f"visible_ori_sweeps_inds.{idx}.{ratio}.npy",
+        serializer="numpy",
+    )
+    def get_visible_origin_lidar_sweeps_indices(self, idx, ratio):
+
+        xyz = self.visible_origin_lidar_sweeps_xyz()
+
+        ind = py_utils.utils_img.points_to_index_map(
+            xyz,
+            self.get_intrinsic(idx),
+            self.get_extrinsic(idx),
+            *self.get_figsize(idx),
+            min_distance=self.min_dist,
+            max_distance=self.max_dist,
+        )
+        M = ind >= 0
+
+        if ratio < 1.0:
+
+            H, W = self.get_figsize(idx)
+            _H = int(H * ratio)
+            _W = int(W * ratio)
+            resized_cam = self.cameras.resize(_H, _W)
+
+            cam_idx, img_idx = self._idx_to_img_idx[idx]
+            _K = resized_cam.get_a_camera(cam_idx).intrinsic
+            _E = resized_cam.get_a_camera(cam_idx).extrinsic[img_idx]
+
+            # point index that is visible at 1*ratio resolution
+            resized_ind = py_utils.utils_img.points_to_index_map(
+                xyz,
+                _K,
+                _E,
+                _H,
+                _W,
+                min_distance=self.min_dist,
+                max_distance=self.max_dist,
+            )
+
+            mask = np.isin(
+                ind[M],
+                resized_ind[resized_ind >= 0],
+                assume_unique=True,
+            )
+            M[M] = M[M] & mask
+
+        ind[~M] = -1
+        return ind
+
+    @py_utils.utils_cache.cache_to_file(
+        lambda self, idx, ratio: self._cached_root_vision,
+        lambda self, idx, ratio: f"visible_ori_sweeps_xyz.{idx}.{ratio}.npy",
+        serializer="numpy",
+    )
     def get_visible_origin_lidar_sweeps_xyz(self, idx, ratio=1.0):
 
         xyz = self.visible_origin_lidar_sweeps_xyz()
@@ -249,7 +305,12 @@ class SingleScene(
         point_map[M] = xyz[ind[M]]
         return point_map
 
-    def get_visible_edited_lidar_sweeps_xyz(self, idx):
+    @py_utils.utils_cache.cache_to_file(
+        lambda self, idx, ratio: self._cached_root_edited,
+        lambda self, idx, ratio: f"visible_edi_sweeps_xyz.{idx}.{ratio}.npy",
+        serializer="numpy",
+    )
+    def get_visible_edited_lidar_sweeps_xyz(self, idx, ratio=1.0):
 
         xyz = self.visible_edited_lidar_sweeps_xyz()
 
@@ -265,6 +326,36 @@ class SingleScene(
             max_distance=self.max_dist,
         )
         M = ind >= 0
+
+        if ratio < 1.0:
+
+            H, W = self.get_figsize(idx)
+            _H = int(H * ratio)
+            _W = int(W * ratio)
+            resized_cam = self.cameras.resize(_H, _W)
+
+            cam_idx, img_idx = self._idx_to_img_idx[idx]
+            _K = resized_cam.get_a_camera(cam_idx).intrinsic
+            _E = resized_cam.get_a_camera(cam_idx).extrinsic[img_idx]
+
+            # point index that is visible at 1*ratio resolution
+            resized_ind = py_utils.utils_img.points_to_index_map(
+                xyz,
+                _K,
+                _E,
+                _H,
+                _W,
+                min_distance=self.min_dist,
+                max_distance=self.max_dist,
+            )
+
+            mask = np.isin(
+                ind[M],
+                resized_ind[resized_ind >= 0],
+                assume_unique=True,
+            )
+            M[M] = M[M] & mask
+
         point_map[M] = xyz[ind[M]]
         return point_map
 
@@ -691,8 +782,8 @@ class SingleScene(
     def get_missed_change_map_2(self, idx):
 
         cd_map = self.get_missed_change_map(idx)
-        sky_map = self.get_DA_sky(idx, self.cameras)
-        car_map = self.get_yolo_car(idx, self.cameras)
+        sky_map = self.get_DA_sky(idx)
+        car_map = self.get_yolo_car(idx)
         cd_map[sky_map | car_map] = False
 
         return cd_map
@@ -912,6 +1003,30 @@ class SingleScene(
         # cache MapAnythingMixin
         xyz = super()._get_mapany_xyz(idx)
         return xyz
+
+    @py_utils.utils_cache.cache_to_file(
+        lambda self, idx: self._cached_root_vision,
+        lambda self, idx: f"depany.xyz.{idx}.npy",
+        serializer="numpy",
+    )
+    def get_DA_xyz(self, idx):
+        return super().get_DA_xyz(idx)
+
+    @py_utils.utils_cache.cache_to_file(
+        lambda self, idx: self._cached_root_vision,
+        lambda self, idx: f"depany.sky.{idx}.npy",
+        serializer="numpy",
+    )
+    def get_DA_sky(self, idx):
+        return super().get_DA_sky(idx, self.cameras)
+
+    @py_utils.utils_cache.cache_to_file(
+        lambda self, idx: self._cached_root_vision,
+        lambda self, idx: f"yolo.car.{idx}.npy",
+        serializer="numpy",
+    )
+    def get_yolo_car(self, idx):
+        return super().get_yolo_car(idx, self.cameras)
 
     ############################
     # IMAGE TO 3D VOXEL        #

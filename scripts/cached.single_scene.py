@@ -63,6 +63,17 @@ def main(scene_id, version, overwrite=False):
         scene.get_VGGT_xyz(idx)
         scene.get_MASt3R_xyz(idx)
         scene.get_DUSt3R_xyz(idx)
+        scene.get_mapany_xyz(idx)
+        scene.get_COLMAP_xyz(idx)
+        scene.get_DA_xyz(idx)
+        scene.get_DA_sky(idx)
+        scene.get_yolo_car(idx)
+        scene.get_visible_origin_lidar_sweeps_xyz(idx, ratio=1.0)
+        scene.get_visible_edited_lidar_sweeps_xyz(idx, ratio=1.0)
+        scene.get_visible_origin_lidar_sweeps_xyz(idx, ratio=0.1)
+        scene.get_visible_edited_lidar_sweeps_xyz(idx, ratio=0.1)
+        scene.get_visible_origin_lidar_sweeps_indices(idx, ratio=1.0)
+        scene.get_visible_origin_lidar_sweeps_indices(idx, ratio=0.1)
 
         prog.toc()
 
