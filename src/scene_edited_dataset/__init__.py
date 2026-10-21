@@ -7,6 +7,7 @@ from .collate import (
     make_torch_3Dpts_collate_fn,
 )
 from .dataset import SingleScene
+from .dataset.misc.img_seq import _prepare_chunk_indices
 
 
 def _list_pairs_from_file(file):

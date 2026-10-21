@@ -1028,6 +1028,14 @@ class SingleScene(
     def get_yolo_car(self, idx):
         return super().get_yolo_car(idx, self.cameras)
 
+    @py_utils.utils_cache.cache_to_file(
+        lambda self, idx: self._cached_root_vision,
+        lambda self, idx: f"yolo.semantic.{idx}.npy",
+        serializer="numpy",
+    )
+    def get_yolo_semantic(self, idx):
+        return super().get_yolo_semantic(idx, self.cameras)
+
     ############################
     # IMAGE TO 3D VOXEL        #
     ############################

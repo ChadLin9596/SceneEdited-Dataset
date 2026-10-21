@@ -360,6 +360,37 @@ def _get_info_from_yolo26(scene_id):
     return results
 
 
+def _get_semantic_info_from_yolo26(scene_id):
+
+    import ultralytics
+
+    chunk_size = 10
+
+    yolo_model = ultralytics.YOLO("yolo26x-sem.pt")
+
+    results = {}
+
+    camera_seq = _hardcoded_camera_yolo26(scene_id)
+    for img_seq in camera_seq.list_image_sequences():
+
+        N = len(img_seq)
+        I = np.r_[np.arange(0, N, chunk_size), N]
+        I = np.unique(I)
+
+        semantic_seq = []
+        for s, e in zip(I[:-1], I[1:]):
+
+            inds = np.arange(s, e)
+            imgs = [img_seq.get_an_image(i) for i in inds]
+            outs = yolo_model.predict(imgs, verbose=False)
+            semantic_seq.extend([o.semantic_mask.numpy().data for o in outs])
+            del outs
+        semantic_seq = np.stack(semantic_seq)
+        results[img_seq.camera] = semantic_seq
+
+    return results
+
+
 def _get_info_from_mapanything(scene_id):
 
     import mapanything.models

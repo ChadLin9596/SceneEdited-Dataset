@@ -33,6 +33,7 @@ from .img_seq import (
     _get_info_from_mast3r,
     _get_info_from_yolo26,
     _get_info_from_mapanything,
+    _get_semantic_info_from_yolo26,
 )
 
 
@@ -60,6 +61,25 @@ class YOLOMixin:
         self._yolo26_info_memo = results
         return self._yolo26_info_memo
 
+    def _cached_YOLO26_semantic_info(self):
+
+        if hasattr(self, "_yolo26_semantic_memo"):
+            return self._yolo26_semantic_memo
+
+        path = os.path.join(self._cached_root_img, "yolo_semantic_info.pkl")
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                self._yolo26_semantic_memo = pickle.load(f)
+            return self._yolo26_semantic_memo
+
+        results = _get_semantic_info_from_yolo26(self.scene_id)
+        os.makedirs(self._cached_root_img, exist_ok=True)
+        with open(path, "wb") as f:
+            pickle.dump(results, f)
+
+        self._yolo26_semantic_memo = results
+        return self._yolo26_semantic_memo
+
     def get_yolo_car(self, idx, target_cam):
 
         cam_idx, img_idx = self._idx_to_img_idx[idx]
@@ -76,6 +96,23 @@ class YOLOMixin:
         car_mask = yolo_img_seq._reverse_transforms(car_mask)
         car_mask = targ_img_seq._apply_transforms(car_mask)
         return car_mask
+
+    def get_yolo_semantic(self, idx, target_cam):
+
+        cam_idx, img_idx = self._idx_to_img_idx[idx]
+        cam = self.get_camera_name(idx)
+
+        yolo_img_seq = _hardcoded_camera_yolo26(self.scene_id)
+        yolo_img_seq = yolo_img_seq.get_a_camera(cam_idx)
+        targ_img_seq = target_cam.get_a_camera(cam_idx)
+
+        semantic_mask = self._cached_YOLO26_semantic_info()[cam][img_idx]
+        if yolo_img_seq.unique_id == targ_img_seq.unique_id:
+            return semantic_mask
+
+        semantic_mask = yolo_img_seq._reverse_transforms(semantic_mask)
+        semantic_mask = targ_img_seq._apply_transforms(semantic_mask)
+        return semantic_mask
 
 
 class DepV3Mixin:
