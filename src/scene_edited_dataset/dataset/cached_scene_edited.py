@@ -1010,7 +1010,7 @@ class SingleScene(
         serializer="numpy",
     )
     def get_DA_xyz(self, idx):
-        return super().get_DA_xyz(idx)
+        return self._get_DA_xyz(idx)
 
     @py_utils.utils_cache.cache_to_file(
         lambda self, idx: self._cached_root_vision,
@@ -1018,7 +1018,7 @@ class SingleScene(
         serializer="numpy",
     )
     def get_DA_sky(self, idx):
-        return super().get_DA_sky(idx, self.cameras)
+        return super()._get_DA_sky(idx, self.cameras)
 
     @py_utils.utils_cache.cache_to_file(
         lambda self, idx: self._cached_root_vision,
@@ -1026,7 +1026,7 @@ class SingleScene(
         serializer="numpy",
     )
     def get_yolo_car(self, idx):
-        return super().get_yolo_car(idx, self.cameras)
+        return self._get_yolo_car(idx, self.cameras)
 
     @py_utils.utils_cache.cache_to_file(
         lambda self, idx: self._cached_root_vision,
@@ -1034,7 +1034,7 @@ class SingleScene(
         serializer="numpy",
     )
     def get_yolo_semantic(self, idx):
-        return super().get_yolo_semantic(idx, self.cameras)
+        return self._get_yolo_semantic(idx, self.cameras)
 
     ############################
     # IMAGE TO 3D VOXEL        #

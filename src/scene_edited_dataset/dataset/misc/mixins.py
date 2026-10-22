@@ -80,7 +80,7 @@ class YOLOMixin:
         self._yolo26_semantic_memo = results
         return self._yolo26_semantic_memo
 
-    def get_yolo_car(self, idx, target_cam):
+    def _get_yolo_car(self, idx, target_cam):
 
         cam_idx, img_idx = self._idx_to_img_idx[idx]
         cam = self.get_camera_name(idx)
@@ -97,7 +97,7 @@ class YOLOMixin:
         car_mask = targ_img_seq._apply_transforms(car_mask)
         return car_mask
 
-    def get_yolo_semantic(self, idx, target_cam):
+    def _get_yolo_semantic(self, idx, target_cam):
 
         cam_idx, img_idx = self._idx_to_img_idx[idx]
         cam = self.get_camera_name(idx)
@@ -149,7 +149,7 @@ class DepV3Mixin:
         self._da_info_memo = results
         return self._da_info_memo
 
-    def get_DA_xyz(self, idx):
+    def _get_DA_xyz(self, idx):
 
         cam_idx, img_idx = self._idx_to_img_idx[idx]
         cam = self.get_camera_name(cam_idx)
@@ -168,11 +168,11 @@ class DepV3Mixin:
         valid = info["skies"][img_idx] <= 0.5
         valid[D < self.min_dist] = False
         valid[D > self.max_dist] = False
-        valid[self.get_yolo_car(idx, self.cameras)] = False
+        valid[self._get_yolo_car(idx, self.cameras)] = False
         xyz[~valid] = np.nan
         return xyz
 
-    def get_DA_sky(self, idx, target_cam):
+    def _get_DA_sky(self, idx, target_cam):
 
         cam_idx, img_idx = self._idx_to_img_idx[idx]
         cam = self.get_camera_name(idx)
@@ -276,13 +276,13 @@ class VggtMixin:
         # sky filter
         if masked_out_sky:
             vggt_cam = _hardcoded_camera_vggt(self.scene_id)
-            sky = self.get_DA_sky(idx, vggt_cam)
+            sky = self._get_DA_sky(idx, vggt_cam)
             img_xyz[sky > 0.5] = np.nan
 
         # car filter
         if self.masked_out_car:
             vggt_cam = _hardcoded_camera_vggt(self.scene_id)
-            car_mask = self.get_yolo_car(idx, vggt_cam)
+            car_mask = self._get_yolo_car(idx, vggt_cam)
             img_xyz[car_mask] = np.nan
 
         return img_xyz
@@ -456,13 +456,13 @@ class MASt3RMixin:
         # sky filter
         if masked_out_sky:
             vggt_cam = _hardcoded_camera_mast3r(self.scene_id)
-            sky = self.get_DA_sky(idx, vggt_cam)
+            sky = self._get_DA_sky(idx, vggt_cam)
             img_xyz[sky > 0.5] = np.nan
 
         # car filter
         if masked_out_car:
             vggt_cam = _hardcoded_camera_mast3r(self.scene_id)
-            car_mask = self.get_yolo_car(idx, vggt_cam)
+            car_mask = self._get_yolo_car(idx, vggt_cam)
             img_xyz[car_mask] = np.nan
 
         return img_xyz
@@ -616,13 +616,13 @@ class DUSt3RMixin:
         # sky filter
         if masked_out_sky:
             vggt_cam = _hardcoded_camera_dust3r(self.scene_id)
-            sky = self.get_DA_sky(idx, vggt_cam)
+            sky = self._get_DA_sky(idx, vggt_cam)
             img_xyz[sky > 0.5] = np.nan
 
         # car filter
         if masked_out_car:
             vggt_cam = _hardcoded_camera_dust3r(self.scene_id)
-            car_mask = self.get_yolo_car(idx, vggt_cam)
+            car_mask = self._get_yolo_car(idx, vggt_cam)
             img_xyz[car_mask] = np.nan
 
         return img_xyz
@@ -745,7 +745,7 @@ class ColMapMixin:
         for i in range(N):
 
             img = (self.get_RGB_img(i) * 255).astype(np.uint8)
-            sky_mask = self.get_DA_sky(i, self.cameras)  # DepV3Mixin
+            sky_mask = self._get_DA_sky(i, self.cameras)  # DepV3Mixin
             mov_mask = self.get_yolo_car(i, self.cameras)  # YOLOMixin
 
             # sky & car -> 0, others -> 255
@@ -941,8 +941,8 @@ class ColMapMixin:
         valid_M = d > 0
         valid_M[d < self.min_dist] = False
         valid_M[d > self.max_dist] = False
-        valid_M[self.get_yolo_car(idx, self.cameras)] = False
-        valid_M[self.get_DA_sky(idx, self.cameras)] = False
+        valid_M[self._get_yolo_car(idx, self.cameras)] = False
+        valid_M[self._get_DA_sky(idx, self.cameras)] = False
 
         xyz[~valid_M] = np.nan
         return xyz
@@ -1052,8 +1052,8 @@ class MapAnythingMixin:
         valid_M = D > 0
         valid_M[D < self.min_dist] = False
         valid_M[D > self.max_dist] = False
-        valid_M[self.get_yolo_car(idx, self.cameras)] = False
-        valid_M[self.get_DA_sky(idx, self.cameras)] = False
+        valid_M[self._get_yolo_car(idx, self.cameras)] = False
+        valid_M[self._get_DA_sky(idx, self.cameras)] = False
         valid_M = valid_M & M
 
         xyz[~valid_M] = np.nan
