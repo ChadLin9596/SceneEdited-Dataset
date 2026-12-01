@@ -13,7 +13,7 @@ readme = "README.md"
 license = {file = "LICENSE"}
 authors = [
   {name = "Chad Lin"},
-  {email = "chun-jung.lin@adelaide.edu.au"}
+  {email = "chad.lin@adelaide.edu.au"}
 ]
 urls = { "Homepage" = "https://github.com/ChadLin9596/SceneEdited-Dataset" }
 requires-python = ">=3.7"
@@ -22,6 +22,3 @@ dependencies = [
     "pyarrow",
     "scikit-learn",
 ]
-
-[tool.setuptools.package-data]
-scene_point_etk = ["config.json", "argoverse2/*.json"]
