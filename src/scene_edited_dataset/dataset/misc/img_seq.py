@@ -3,7 +3,7 @@ import numpy as np
 import py_utils.utils
 import scene_point_etk.argoverse2 as argoverse2
 
-# from . import da3 as depth_any_v3  # depth any thing v3
+# from . import depth_any_v3         # depth any thing v3
 # import scene_edited_vggt           # vggt
 # import scene_edited_dust3r         # dust3r
 # import scene_edited_mast3r         # mast3r
